@@ -1,0 +1,2040 @@
+﻿openapi: 3.0.3
+info:
+  title: Delivery Aggregator Backend API
+  version: 0.4.0
+  description: |
+    Delivery Aggregator backend on Ktor + Exposed + SQLite.
+
+    REST API is described here in OpenAPI.
+    Realtime WebSocket channels are additionally described in `/asyncapi.yaml` because OpenAPI does not fully model bidirectional event streams.
+servers:
+  - url: http://100.73.27.125:8989/
+tags:
+  - name: System
+    description: Service health and architecture endpoints.
+  - name: Auth
+    description: Shared authentication and current-profile endpoints used by all applications.
+  - name: Customer App
+    description: REST contract for the customer mobile app.
+  - name: Courier App
+    description: REST contract for the courier mobile app.
+  - name: Merchant Portal
+    description: REST contract for merchant organization backoffice and branch operators.
+  - name: Moderator Console
+    description: REST contract for moderators.
+  - name: Realtime Guides
+    description: WebSocket handshake and payload reference. Full event-driven contract is also available in `/asyncapi.yaml`.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: UUID
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+
+    HealthResponse:
+      type: object
+      required: [status, service, architecture, database]
+      properties:
+        status:
+          type: string
+          example: UP
+        service:
+          type: string
+          example: delivery-platform-backend
+        architecture:
+          type: string
+          example: modular-monolith
+        database:
+          type: string
+          example: SQLite
+
+    PlatformArchitectureSummary:
+      type: object
+      required:
+        [
+          product,
+          style,
+          coreModules,
+          actorRoles,
+          orderLifecycle,
+          realtimeStreams,
+          keyDecisions,
+        ]
+      properties:
+        product:
+          type: string
+        style:
+          type: string
+        coreModules:
+          type: array
+          items:
+            type: string
+        actorRoles:
+          type: array
+          items:
+            type: string
+        orderLifecycle:
+          type: array
+          items:
+            type: string
+        realtimeStreams:
+          type: array
+          items:
+            type: string
+        keyDecisions:
+          type: array
+          items:
+            type: string
+
+    AccountRole:
+      type: string
+      enum: [CUSTOMER, COURIER, MERCHANT_ADMIN, MODERATOR]
+
+    AccountStatus:
+      type: string
+      enum: [ACTIVE, BLOCKED]
+
+    OrganizationStatus:
+      type: string
+      enum: [ACTIVE, BLOCKED]
+
+    BranchStatus:
+      type: string
+      enum: [ACTIVE, BLOCKED]
+
+    ProductStatus:
+      type: string
+      enum: [ACTIVE, ARCHIVED]
+
+    MeasureUnit:
+      type: string
+      enum: [PIECE, KILOGRAM]
+
+    OrderStatus:
+      type: string
+      enum:
+        [
+          AWAITING_STORE_CONFIRMATION,
+          ASSEMBLING,
+          READY_FOR_PICKUP,
+          COURIER_ASSIGNED,
+          PICKED_UP,
+          ON_THE_WAY,
+          DELIVERED,
+          CANCELLED,
+          FAILED,
+        ]
+
+    DeliveryTransport:
+      type: string
+      enum: [FOOT, SCOOTER, MOTORCYCLE, CAR]
+
+    ShiftAcceptanceMode:
+      type: string
+      enum: [PAUSE, CONFIRMATION, AUTO]
+
+    CourierShiftStatus:
+      type: string
+      enum: [ACTIVE, ENDED]
+
+    CourierOfferStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, DECLINED, EXPIRED]
+
+    ChatStatus:
+      type: string
+      enum: [OPEN, CLOSED]
+
+    RegisterRequest:
+      type: object
+      required: [email, password, fullName, role]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+        fullName:
+          type: string
+        role:
+          type: string
+          enum: [CUSTOMER, COURIER, MERCHANT_ADMIN]
+        organizationName:
+          type: string
+          nullable: true
+        organizationLegalName:
+          type: string
+          nullable: true
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    AuthTokenResponse:
+      type: object
+      required: [accessToken, refreshToken, role, accountId]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        role:
+          $ref: "#/components/schemas/AccountRole"
+        accountId:
+          type: integer
+        organizationId:
+          type: integer
+          nullable: true
+
+    AccountProfileResponse:
+      type: object
+      required: [id, email, fullName, role, status]
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+        role:
+          $ref: "#/components/schemas/AccountRole"
+        status:
+          $ref: "#/components/schemas/AccountStatus"
+        organizationId:
+          type: integer
+          nullable: true
+
+    OrganizationResponse:
+      type: object
+      required: [id, name, legalName, status]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        legalName:
+          type: string
+        status:
+          $ref: "#/components/schemas/OrganizationStatus"
+
+    BranchResponse:
+      type: object
+      required: [id, organizationId, name, address, latitude, longitude, status]
+      properties:
+        id:
+          type: integer
+        organizationId:
+          type: integer
+        name:
+          type: string
+        address:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        status:
+          $ref: "#/components/schemas/BranchStatus"
+
+    CreateBranchRequest:
+      type: object
+      required: [name, address, latitude, longitude]
+      properties:
+        name:
+          type: string
+        address:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+
+    ProductResponse:
+      type: object
+      required: [id, organizationId, name, measure, priceMinor, status]
+      properties:
+        id:
+          type: integer
+        organizationId:
+          type: integer
+        name:
+          type: string
+        measure:
+          $ref: "#/components/schemas/MeasureUnit"
+        priceMinor:
+          type: integer
+          format: int64
+        status:
+          $ref: "#/components/schemas/ProductStatus"
+
+    CreateProductRequest:
+      type: object
+      required: [name, measure, priceMinor]
+      properties:
+        name:
+          type: string
+        measure:
+          $ref: "#/components/schemas/MeasureUnit"
+        priceMinor:
+          type: integer
+          format: int64
+    StockReceiptItemRequest:
+      type: object
+      required: [productId, quantity]
+      properties:
+        productId:
+          type: integer
+        quantity:
+          type: number
+          format: double
+
+    CreateStockReceiptRequest:
+      type: object
+      required: [branchId, items]
+      properties:
+        branchId:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockReceiptItemRequest"
+
+    StockReceiptCreatedResponse:
+      type: object
+      required: [receiptId]
+      properties:
+        receiptId:
+          type: integer
+
+    BranchStockResponse:
+      type: object
+      required: [branchId, productId, productName, measure, quantity]
+      properties:
+        branchId:
+          type: integer
+        productId:
+          type: integer
+        productName:
+          type: string
+        measure:
+          $ref: "#/components/schemas/MeasureUnit"
+        quantity:
+          type: number
+          format: double
+
+    StockReceiptLineResponse:
+      type: object
+      required: [productId, productName, measure, quantity]
+      properties:
+        productId:
+          type: integer
+        productName:
+          type: string
+        measure:
+          $ref: "#/components/schemas/MeasureUnit"
+        quantity:
+          type: number
+          format: double
+
+    StockReceiptResponse:
+      type: object
+      required: [id, branchId, branchName, createdByAccountId, createdAt, items]
+      properties:
+        id:
+          type: integer
+        branchId:
+          type: integer
+        branchName:
+          type: string
+        createdByAccountId:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockReceiptLineResponse"
+
+    OrderItemRequest:
+      type: object
+      required: [productId, quantity, measure]
+      properties:
+        productId:
+          type: integer
+        quantity:
+          type: number
+          format: double
+        measure:
+          $ref: "#/components/schemas/MeasureUnit"
+
+    OrderQuoteRequest:
+      type: object
+      required:
+        [
+          destinationAddress,
+          destinationLatitude,
+          destinationLongitude,
+          organizationId,
+          items,
+        ]
+      properties:
+        destinationAddress:
+          type: string
+        destinationLatitude:
+          type: number
+          format: double
+        destinationLongitude:
+          type: number
+          format: double
+        organizationId:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItemRequest"
+
+    CreateOrderRequest:
+      allOf:
+        - $ref: "#/components/schemas/OrderQuoteRequest"
+        - type: object
+          properties:
+            comment:
+              type: string
+              nullable: true
+
+    OrderQuoteResponse:
+      type: object
+      required:
+        [
+          organizationId,
+          branchId,
+          branchName,
+          branchAddress,
+          branchLatitude,
+          branchLongitude,
+          subtotalMinor,
+          deliveryFeeMinor,
+          totalMinor,
+          currency,
+        ]
+      properties:
+        organizationId:
+          type: integer
+        branchId:
+          type: integer
+        branchName:
+          type: string
+        branchAddress:
+          type: string
+        branchLatitude:
+          type: number
+          format: double
+        branchLongitude:
+          type: number
+          format: double
+        subtotalMinor:
+          type: integer
+          format: int64
+        deliveryFeeMinor:
+          type: integer
+          format: int64
+        totalMinor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+          example: RUB
+
+    OrderItemResponse:
+      type: object
+      required:
+        [productId, productName, measure, quantity, priceMinor, lineTotalMinor]
+      properties:
+        productId:
+          type: integer
+        productName:
+          type: string
+        measure:
+          $ref: "#/components/schemas/MeasureUnit"
+        quantity:
+          type: number
+          format: double
+        priceMinor:
+          type: integer
+          format: int64
+        lineTotalMinor:
+          type: integer
+          format: int64
+
+    CourierInfoResponse:
+      type: object
+      required: [courierId, courierName]
+      properties:
+        courierId:
+          type: integer
+        courierName:
+          type: string
+
+    OrderStatusHistoryResponse:
+      type: object
+      required: [status, changedBy, changedAt]
+      properties:
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        changedBy:
+          type: string
+        changedAt:
+          type: string
+          format: date-time
+        note:
+          type: string
+          nullable: true
+
+    OrderResponse:
+      type: object
+      required:
+        [
+          id,
+          customerAccountId,
+          organizationId,
+          branchId,
+          branchName,
+          branchAddress,
+          branchLatitude,
+          branchLongitude,
+          status,
+          deliveryAddress,
+          deliveryLatitude,
+          deliveryLongitude,
+          subtotalMinor,
+          deliveryFeeMinor,
+          totalAmountMinor,
+          courierPayoutMinor,
+          createdAt,
+          updatedAt,
+          items,
+          history,
+        ]
+      properties:
+        id:
+          type: integer
+        customerAccountId:
+          type: integer
+        organizationId:
+          type: integer
+        branchId:
+          type: integer
+        branchName:
+          type: string
+        branchAddress:
+          type: string
+        branchLatitude:
+          type: number
+          format: double
+        branchLongitude:
+          type: number
+          format: double
+        courier:
+          allOf:
+            - $ref: "#/components/schemas/CourierInfoResponse"
+          nullable: true
+        courierLatitude:
+          type: number
+          format: double
+          nullable: true
+        courierLongitude:
+          type: number
+          format: double
+          nullable: true
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        deliveryAddress:
+          type: string
+        deliveryLatitude:
+          type: number
+          format: double
+        deliveryLongitude:
+          type: number
+          format: double
+        customerComment:
+          type: string
+          nullable: true
+        subtotalMinor:
+          type: integer
+          format: int64
+        deliveryFeeMinor:
+          type: integer
+          format: int64
+        totalAmountMinor:
+          type: integer
+          format: int64
+        courierPayoutMinor:
+          type: integer
+          format: int64
+        rating:
+          type: integer
+          nullable: true
+        reviewComment:
+          type: string
+          nullable: true
+        cancellationReason:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItemResponse"
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderStatusHistoryResponse"
+
+    ReviewRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          nullable: true
+
+    StartShiftRequest:
+      type: object
+      required: [transport, latitude, longitude]
+      properties:
+        transport:
+          $ref: "#/components/schemas/DeliveryTransport"
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+
+    CourierModeRequest:
+      type: object
+      required: [acceptanceMode]
+      properties:
+        acceptanceMode:
+          $ref: "#/components/schemas/ShiftAcceptanceMode"
+
+    CourierLocationRequest:
+      type: object
+      required: [shiftId, latitude, longitude]
+      properties:
+        shiftId:
+          type: integer
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+
+    OperationAcceptedResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: accepted
+    CourierShiftResponse:
+      type: object
+      required:
+        [
+          id,
+          courierAccountId,
+          transport,
+          acceptanceMode,
+          status,
+          startLatitude,
+          startLongitude,
+          currentLatitude,
+          currentLongitude,
+          radiusKm,
+          startedAt,
+        ]
+      properties:
+        id:
+          type: integer
+        courierAccountId:
+          type: integer
+        transport:
+          $ref: "#/components/schemas/DeliveryTransport"
+        acceptanceMode:
+          $ref: "#/components/schemas/ShiftAcceptanceMode"
+        status:
+          $ref: "#/components/schemas/CourierShiftStatus"
+        startLatitude:
+          type: number
+          format: double
+        startLongitude:
+          type: number
+          format: double
+        currentLatitude:
+          type: number
+          format: double
+        currentLongitude:
+          type: number
+          format: double
+        radiusKm:
+          type: number
+          format: double
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    CourierOfferResponse:
+      type: object
+      required: [id, orderId, courierAccountId, status, distanceKm, createdAt]
+      properties:
+        id:
+          type: integer
+        orderId:
+          type: integer
+        courierAccountId:
+          type: integer
+        status:
+          $ref: "#/components/schemas/CourierOfferStatus"
+        distanceKm:
+          type: number
+          format: double
+        createdAt:
+          type: string
+          format: date-time
+
+    CourierEarningsResponse:
+      type: object
+      required: [deliveredOrders, totalPayoutMinor]
+      properties:
+        deliveredOrders:
+          type: integer
+        totalPayoutMinor:
+          type: integer
+          format: int64
+
+    ModerationActionRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+
+    SupportChatCreateRequest:
+      type: object
+      required: [openingMessage]
+      properties:
+        orderId:
+          type: integer
+          nullable: true
+        openingMessage:
+          type: string
+
+    SupportMessageRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+
+    SupportMessageResponse:
+      type: object
+      required: [id, chatId, senderAccountId, senderRole, text, createdAt]
+      properties:
+        id:
+          type: integer
+        chatId:
+          type: integer
+        senderAccountId:
+          type: integer
+        senderRole:
+          $ref: "#/components/schemas/AccountRole"
+        text:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    SupportChatResponse:
+      type: object
+      required: [id, customerAccountId, status, createdAt, messages]
+      properties:
+        id:
+          type: integer
+        customerAccountId:
+          type: integer
+        orderId:
+          type: integer
+          nullable: true
+        status:
+          $ref: "#/components/schemas/ChatStatus"
+        createdAt:
+          type: string
+          format: date-time
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupportMessageResponse"
+
+    OrderRealtimeEvent:
+      type: object
+      required: [type, orderId, createdAt]
+      properties:
+        type:
+          type: string
+          example: STATUS_CHANGED
+        orderId:
+          type: integer
+        status:
+          allOf:
+            - $ref: "#/components/schemas/OrderStatus"
+          nullable: true
+        courierLatitude:
+          type: number
+          format: double
+          nullable: true
+        courierLongitude:
+          type: number
+          format: double
+          nullable: true
+        message:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    SupportChatRealtimeEvent:
+      type: object
+      required: [type, chatId, createdAt]
+      properties:
+        type:
+          type: string
+          example: MESSAGE_CREATED
+        chatId:
+          type: integer
+        status:
+          allOf:
+            - $ref: "#/components/schemas/ChatStatus"
+          nullable: true
+        message:
+          allOf:
+            - $ref: "#/components/schemas/SupportMessageResponse"
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    CourierOfferRealtimeEvent:
+      type: object
+      required: [type, courierAccountId, createdAt]
+      properties:
+        type:
+          type: string
+          example: OFFER_CREATED
+        courierAccountId:
+          type: integer
+        offer:
+          allOf:
+            - $ref: "#/components/schemas/CourierOfferResponse"
+          nullable: true
+        order:
+          allOf:
+            - $ref: "#/components/schemas/OrderResponse"
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Health check
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /architecture:
+    get:
+      tags: [System]
+      summary: Platform architecture summary
+      responses:
+        "200":
+          description: Architecture blueprint summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformArchitectureSummary"
+
+  /api/v1/auth/register:
+    post:
+      tags: [Auth, Customer App, Courier App, Merchant Portal]
+      summary: Register customer, courier or merchant admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Account registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokenResponse"
+        "400":
+          description: Validation or domain error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/auth/login:
+    post:
+      tags:
+        [Auth, Customer App, Courier App, Merchant Portal, Moderator Console]
+      summary: Login for any existing account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Logged in successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokenResponse"
+
+  /api/v1/auth/me:
+    get:
+      tags:
+        [Auth, Customer App, Courier App, Merchant Portal, Moderator Console]
+      security: [{ bearerAuth: [] }]
+      summary: Current authenticated profile
+      responses:
+        "200":
+          description: Current profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountProfileResponse"
+
+  /api/v1/customer/organizations:
+    get:
+      tags: [Customer App]
+      security: [{ bearerAuth: [] }]
+      summary: List available organizations
+      responses:
+        "200":
+          description: Organizations list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OrganizationResponse"
+
+  /api/v1/customer/organizations/{organizationId}/catalog:
+    get:
+      tags: [Customer App]
+      security: [{ bearerAuth: [] }]
+      summary: Get organization catalog
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Product catalog
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProductResponse"
+
+  /api/v1/customer/orders/quote:
+    post:
+      tags: [Customer App]
+      security: [{ bearerAuth: [] }]
+      summary: Calculate order quote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderQuoteRequest"
+      responses:
+        "200":
+          description: Order quote
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderQuoteResponse"
+
+  /api/v1/customer/orders:
+    post:
+      tags: [Customer App]
+      security: [{ bearerAuth: [] }]
+      summary: Create customer order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderRequest"
+      responses:
+        "201":
+          description: Created order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+    get:
+      tags: [Customer App]
+      security: [{ bearerAuth: [] }]
+      summary: Customer order history
+      responses:
+        "200":
+          description: Customer orders
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OrderResponse"
+  /api/v1/customer/orders/current:
+    get:
+      tags: [Customer App]
+      security: [{ bearerAuth: [] }]
+      summary: Current active customer order
+      responses:
+        "200":
+          description: Current active order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+        "404":
+          description: No active order
+
+  /api/v1/customer/orders/{orderId}:
+    get:
+      tags: [Customer App]
+      security: [{ bearerAuth: [] }]
+      summary: Get customer order by id
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Customer order details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/customer/orders/{orderId}/review:
+    post:
+      tags: [Customer App]
+      security: [{ bearerAuth: [] }]
+      summary: Leave customer review
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewRequest"
+      responses:
+        "201":
+          description: Review saved, updated order returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/customer/support/chats:
+    post:
+      tags: [Customer App]
+      security: [{ bearerAuth: [] }]
+      summary: Open support chat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupportChatCreateRequest"
+      responses:
+        "201":
+          description: Created support chat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportChatResponse"
+    get:
+      tags: [Customer App]
+      security: [{ bearerAuth: [] }]
+      summary: List customer support chats
+      responses:
+        "200":
+          description: Customer chats
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SupportChatResponse"
+
+  /api/v1/customer/support/chats/{chatId}:
+    get:
+      tags: [Customer App]
+      security: [{ bearerAuth: [] }]
+      summary: Get customer support chat by id
+      parameters:
+        - name: chatId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Support chat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportChatResponse"
+
+  /api/v1/customer/support/chats/{chatId}/messages:
+    post:
+      tags: [Customer App]
+      security: [{ bearerAuth: [] }]
+      summary: Send customer message to support chat
+      parameters:
+        - name: chatId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupportMessageRequest"
+      responses:
+        "200":
+          description: Updated support chat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportChatResponse"
+
+  /api/v1/customer/support/chats/{chatId}/close:
+    post:
+      tags: [Customer App]
+      security: [{ bearerAuth: [] }]
+      summary: Close customer support chat
+      parameters:
+        - name: chatId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Closed support chat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportChatResponse"
+
+  /api/v1/merchant/branches:
+    get:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: List merchant branches
+      responses:
+        "200":
+          description: Merchant branches
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BranchResponse"
+    post:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: Create merchant branch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBranchRequest"
+      responses:
+        "201":
+          description: Created branch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BranchResponse"
+
+  /api/v1/merchant/products:
+    get:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: List merchant organization products
+      responses:
+        "200":
+          description: Merchant products
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProductResponse"
+    post:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: Create merchant product
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProductRequest"
+      responses:
+        "201":
+          description: Created product
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductResponse"
+
+  /api/v1/merchant/branches/{branchId}/stocks:
+    get:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: Get current branch stock balances
+      parameters:
+        - name: branchId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Branch stock balances
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BranchStockResponse"
+
+  /api/v1/merchant/stock-receipts:
+    get:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: List stock receipts for merchant organization
+      responses:
+        "200":
+          description: Stock receipt history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockReceiptResponse"
+    post:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: Register stock receipt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateStockReceiptRequest"
+      responses:
+        "201":
+          description: Stock receipt registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockReceiptCreatedResponse"
+
+  /api/v1/merchant/stock-receipts/{receiptId}:
+    get:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: Get one stock receipt with receipt lines
+      parameters:
+        - name: receiptId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Stock receipt details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockReceiptResponse"
+
+  /api/v1/merchant/orders/board:
+    get:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: Merchant order board
+      responses:
+        "200":
+          description: Merchant-visible orders
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/merchant/orders/{orderId}:
+    get:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: Get merchant order by id
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Merchant-visible order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/merchant/orders/{orderId}/confirm:
+    post:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: Confirm customer order
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/merchant/orders/{orderId}/cancel:
+    post:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: Cancel merchant order before final delivery
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModerationActionRequest"
+      responses:
+        "200":
+          description: Cancelled order with restored stock
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/merchant/orders/{orderId}/assembling:
+    post:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: Move order to assembling
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/merchant/orders/{orderId}/ready:
+    post:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: Mark order ready for pickup
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/merchant/orders/{orderId}/handed-off:
+    post:
+      tags: [Merchant Portal]
+      security: [{ bearerAuth: [] }]
+      summary: Hand off order to courier
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+  /api/v1/courier/shifts/start:
+    post:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: Start courier shift
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartShiftRequest"
+      responses:
+        "201":
+          description: Shift started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourierShiftResponse"
+
+  /api/v1/courier/shifts/current:
+    get:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: Get current active courier shift
+      responses:
+        "200":
+          description: Current active shift
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourierShiftResponse"
+        "404":
+          description: No active shift
+
+  /api/v1/courier/shifts/history:
+    get:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: Get courier shift history
+      responses:
+        "200":
+          description: Courier shifts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CourierShiftResponse"
+
+  /api/v1/courier/shifts/{shiftId}/end:
+    post:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: End courier shift
+      parameters:
+        - name: shiftId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Ended shift
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourierShiftResponse"
+
+  /api/v1/courier/shifts/{shiftId}/mode:
+    post:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: Change shift acceptance mode
+      parameters:
+        - name: shiftId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CourierModeRequest"
+      responses:
+        "200":
+          description: Updated shift
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourierShiftResponse"
+
+  /api/v1/courier/location:
+    post:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: Push courier live location
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CourierLocationRequest"
+      responses:
+        "202":
+          description: Location accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationAcceptedResponse"
+
+  /api/v1/courier/orders/active:
+    get:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: Get active courier orders
+      responses:
+        "200":
+          description: Active courier orders
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/courier/orders/history:
+    get:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: Get courier order history
+      responses:
+        "200":
+          description: Courier order history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/courier/orders/{orderId}:
+    get:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: Get courier order details
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Courier order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/courier/offers:
+    get:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: List courier offers
+      responses:
+        "200":
+          description: Courier offers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CourierOfferResponse"
+
+  /api/v1/courier/offers/{offerId}/accept:
+    post:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: Accept courier offer
+      parameters:
+        - name: offerId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated order with assigned courier
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/courier/offers/{offerId}/decline:
+    post:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: Decline courier offer
+      parameters:
+        - name: offerId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated offer after decline
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourierOfferResponse"
+
+  /api/v1/courier/orders/{orderId}/pickup-confirm:
+    post:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: Confirm pickup from merchant
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/courier/orders/{orderId}/deliver-confirm:
+    post:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: Confirm customer delivery
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/courier/earnings/summary:
+    get:
+      tags: [Courier App]
+      security: [{ bearerAuth: [] }]
+      summary: Courier earnings summary
+      responses:
+        "200":
+          description: Earnings summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourierEarningsResponse"
+
+  /api/v1/moderation/support/chats:
+    get:
+      tags: [Moderator Console]
+      security: [{ bearerAuth: [] }]
+      summary: List all support chats
+      responses:
+        "200":
+          description: All support chats visible to moderator
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SupportChatResponse"
+
+  /api/v1/moderation/support/chats/{chatId}:
+    get:
+      tags: [Moderator Console]
+      security: [{ bearerAuth: [] }]
+      summary: Get support chat by id
+      parameters:
+        - name: chatId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Support chat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportChatResponse"
+
+  /api/v1/moderation/support/chats/{chatId}/messages:
+    post:
+      tags: [Moderator Console]
+      security: [{ bearerAuth: [] }]
+      summary: Send moderator reply
+      parameters:
+        - name: chatId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupportMessageRequest"
+      responses:
+        "200":
+          description: Updated support chat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportChatResponse"
+
+  /api/v1/moderation/support/chats/{chatId}/close:
+    post:
+      tags: [Moderator Console]
+      security: [{ bearerAuth: [] }]
+      summary: Close support chat
+      parameters:
+        - name: chatId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Closed support chat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupportChatResponse"
+  /api/v1/moderation/orders/low-rating:
+    get:
+      tags: [Moderator Console]
+      security: [{ bearerAuth: [] }]
+      summary: List low-rated orders
+      responses:
+        "200":
+          description: Low-rated orders queue
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/moderation/orders:
+    get:
+      tags: [Moderator Console]
+      security: [{ bearerAuth: [] }]
+      summary: List all orders
+      responses:
+        "200":
+          description: All orders
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/moderation/users:
+    get:
+      tags: [Moderator Console]
+      security: [{ bearerAuth: [] }]
+      summary: List all accounts
+      responses:
+        "200":
+          description: All user accounts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AccountProfileResponse"
+
+  /api/v1/moderation/orders/{orderId}/cancel:
+    post:
+      tags: [Moderator Console]
+      security: [{ bearerAuth: [] }]
+      summary: Force cancel order
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModerationActionRequest"
+      responses:
+        "200":
+          description: Cancelled order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /api/v1/moderation/users/{userId}/block:
+    post:
+      tags: [Moderator Console]
+      security: [{ bearerAuth: [] }]
+      summary: Block user account
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModerationActionRequest"
+      responses:
+        "200":
+          description: Blocked account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountProfileResponse"
+
+  /api/v1/moderation/couriers/{courierId}/block:
+    post:
+      tags: [Moderator Console]
+      security: [{ bearerAuth: [] }]
+      summary: Block courier account
+      parameters:
+        - name: courierId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModerationActionRequest"
+      responses:
+        "200":
+          description: Blocked courier account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountProfileResponse"
+
+  /ws/orders/{orderId}:
+    get:
+      tags: [Realtime Guides]
+      security: [{ bearerAuth: [] }]
+      summary: Order realtime WebSocket handshake reference
+      description: |
+        Browser clients can authenticate either with `Authorization: Bearer <token>` during the upgrade request,
+        or with the `access_token` query parameter.
+
+        Access rules:
+        - CUSTOMER: only own order
+        - COURIER: only assigned order
+        - MERCHANT_ADMIN: orders of own organization
+        - MODERATOR: any order
+
+        Event payload schema is `OrderRealtimeEvent`.
+        Server sends `STATUS_CHANGED` and `COURIER_LOCATION` events.
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: access_token
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "101":
+          description: WebSocket upgrade successful
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden for this order
+      x-websocket-event-schema:
+        $ref: "#/components/schemas/OrderRealtimeEvent"
+
+  /ws/courier/offers:
+    get:
+      tags: [Realtime Guides]
+      security: [{ bearerAuth: [] }]
+      summary: Courier offer realtime WebSocket handshake reference
+      description: |
+        Browser clients can authenticate either with `Authorization: Bearer <token>` during the upgrade request,
+        or with the `access_token` query parameter.
+
+        Access rules:
+        - COURIER: own offer stream only
+
+        Server sends:
+        - `OFFER_CREATED`
+        - `OFFER_UPDATED`
+        - `ORDER_ASSIGNED`
+        - `ORDER_CANCELLED`
+      parameters:
+        - name: access_token
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "101":
+          description: WebSocket upgrade successful
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+      x-websocket-event-schema:
+        $ref: "#/components/schemas/CourierOfferRealtimeEvent"
+
+  /ws/support/chats/{chatId}:
+    get:
+      tags: [Realtime Guides]
+      security: [{ bearerAuth: [] }]
+      summary: Support chat realtime WebSocket handshake reference
+      description: |
+        Browser clients can authenticate either with `Authorization: Bearer <token>` during the upgrade request,
+        or with the `access_token` query parameter.
+
+        Access rules:
+        - CUSTOMER: only own chat
+        - MODERATOR: any support chat
+        - COURIER/MERCHANT_ADMIN: no access
+
+        Event payload schema is `SupportChatRealtimeEvent`.
+        Server sends `MESSAGE_CREATED` and `CHAT_STATUS_CHANGED` events.
+      parameters:
+        - name: chatId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: access_token
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "101":
+          description: WebSocket upgrade successful
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden for this chat
+      x-websocket-event-schema:
+        $ref: "#/components/schemas/SupportChatRealtimeEvent"
